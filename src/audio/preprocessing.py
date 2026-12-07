@@ -6,10 +6,10 @@ Implements the pipeline defined in Project Guide Section C.4:
     -> Feature normalization.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import io
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import wave
 
 import numpy as np
@@ -42,6 +42,17 @@ class AudioMetadata:
 
 
 @dataclass
+class AudioWindow:
+    """Single 5-second audio window preprocessed for model inference."""
+
+    index: int
+    start_sec: float
+    end_sec: float
+    label: str
+    model_input_tensor: np.ndarray  # Shape: (1, 1, n_mels, time_frames), float32
+
+
+@dataclass
 class PreprocessedAudio:
     """Output bundle passed from preprocessing to the UI and all three models."""
 
@@ -51,8 +62,9 @@ class PreprocessedAudio:
     sample_rate: int
     log_mel_raw_db: np.ndarray
     log_mel_normalized: np.ndarray
-    model_input_tensor: np.ndarray  # Shape: (1, 1, n_mels, time_frames), float32
+    model_input_tensor: np.ndarray  # Shape: (num_windows, 1, n_mels, time_frames), float32
     metadata: AudioMetadata
+    windows: List[AudioWindow] = field(default_factory=list)
 
 
 MAX_AUDIO_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB guard against oversized uploads
@@ -110,20 +122,17 @@ def _load_with_pyav(audio_bytes: bytes) -> Tuple[np.ndarray, int, int]:
             raise AudioValidationError("File contains no audio stream.")
         sample_rate = int(audio_stream.rate or 22050)
         channels = int(audio_stream.channels or 1)
-        resampler = av.AudioResampler(format="flt", rate=sample_rate)
+        resampler = av.AudioResampler(format="flt", layout="mono", rate=sample_rate)
         chunks = []
         for frame in container.decode(audio_stream):
             for out_frame in resampler.resample(frame):
-                arr = out_frame.to_ndarray()
-                chunks.append(arr.reshape(-1, channels))
+                chunks.append(out_frame.to_ndarray().reshape(-1))
         for out_frame in resampler.resample(None):
-            arr = out_frame.to_ndarray()
-            chunks.append(arr.reshape(-1, channels))
+            chunks.append(out_frame.to_ndarray().reshape(-1))
 
     if not chunks:
         raise AudioValidationError("Audio stream decoded zero frames.")
-    stacked = np.concatenate(chunks, axis=0).astype(np.float32)
-    waveform = stacked[:, 0] if channels == 1 else stacked
+    waveform = np.concatenate(chunks, axis=0).astype(np.float32)
     return waveform, sample_rate, channels
 
 
@@ -355,6 +364,35 @@ def normalize_features(
     return norm.astype(np.float32), mode
 
 
+def split_into_windows(
+    waveform: np.ndarray,
+    sample_rate: int,
+    target_samples: int,
+    min_tail_sec: float = 0.5,
+) -> Tuple[List[Tuple[np.ndarray, float, float]], str]:
+    """Split waveform into consecutive target_samples windows, skipping tiny <0.5s tails."""
+    total_samples = len(waveform)
+    if total_samples <= target_samples:
+        padded, adj = adjust_duration(waveform, target_samples=target_samples)
+        end_sec = total_samples / float(sample_rate)
+        label = "1 window (exact)" if adj == "exact" else "1 window (padded)"
+        return [(padded, 0.0, end_sec)], label
+
+    min_tail_samples = int(min_tail_sec * sample_rate)
+    chunks: List[Tuple[np.ndarray, float, float]] = []
+    for start in range(0, total_samples, target_samples):
+        end = min(start + target_samples, total_samples)
+        segment = waveform[start:end]
+        if start > 0 and len(segment) < min_tail_samples:
+            break
+        if len(segment) < target_samples:
+            segment, _ = adjust_duration(segment, target_samples=target_samples)
+        chunks.append((segment.astype(np.float32), start / float(sample_rate), end / float(sample_rate)))
+
+    label = "1 window (5.0s)" if len(chunks) == 1 else f"{len(chunks)} x 5.0s windows"
+    return chunks, label
+
+
 def preprocess_audio(
     audio_bytes: bytes,
     filename: str,
@@ -362,7 +400,7 @@ def preprocess_audio(
     crop_strategy: str = "center",
     feature_stats: Optional[Dict[str, Any]] = None,
 ) -> PreprocessedAudio:
-    """Run the full preprocessing pipeline on uploaded audio bytes."""
+    """Run the full preprocessing pipeline on uploaded audio bytes, splitting >5s into 5s windows."""
     ext = validate_audio_filename(filename)
     raw_waveform, orig_sr, orig_channels, loader_backend = load_audio_bytes(audio_bytes, filename)
 
@@ -380,21 +418,43 @@ def preprocess_audio(
 
     resampled = resample_waveform(mono_raw, orig_sr=orig_sr, target_sr=cfg.sample_rate)
     normalized_wave = normalize_amplitude(resampled)
-    fixed_wave, duration_adj = adjust_duration(
+    raw_windows, duration_adj = split_into_windows(
         normalized_wave,
+        sample_rate=cfg.sample_rate,
         target_samples=cfg.target_num_samples,
-        crop_strategy=crop_strategy,
     )
-
-    log_mel_db, spec_backend = extract_log_mel_spectrogram(fixed_wave, cfg=cfg)
 
     train_mean = feature_stats.get("mean") if feature_stats else None
     train_std = feature_stats.get("std") if feature_stats else None
-    log_mel_norm, norm_mode = normalize_features(
-        log_mel_db, train_mean=train_mean, train_std=train_std
-    )
 
-    model_input = log_mel_norm[np.newaxis, np.newaxis, :, :].astype(np.float32)
+    windows: List[AudioWindow] = []
+    first_mel_db: Optional[np.ndarray] = None
+    first_mel_norm: Optional[np.ndarray] = None
+    spec_backend = "librosa"
+    norm_mode = "per_clip_zscore"
+
+    for idx, (chunk_wave, start_sec, end_sec) in enumerate(raw_windows):
+        mel_db, spec_backend = extract_log_mel_spectrogram(chunk_wave, cfg=cfg)
+        mel_norm, norm_mode = normalize_features(
+            mel_db, train_mean=train_mean, train_std=train_std
+        )
+        if first_mel_db is None:
+            first_mel_db = mel_db
+            first_mel_norm = mel_norm
+        tensor = mel_norm[np.newaxis, np.newaxis, :, :].astype(np.float32)
+        windows.append(
+            AudioWindow(
+                index=idx,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                label=f"{start_sec:.1f}s - {end_sec:.1f}s",
+                model_input_tensor=tensor,
+            )
+        )
+
+    assert first_mel_db is not None and first_mel_norm is not None
+    batched_input = np.concatenate([w.model_input_tensor for w in windows], axis=0)
+    first_wave = raw_windows[0][0]
 
     metadata = AudioMetadata(
         filename=filename,
@@ -414,16 +474,17 @@ def preprocess_audio(
         loader_backend=loader_backend,
         spectrogram_backend=spec_backend,
         feature_normalization=norm_mode,
-        spectrogram_shape=(int(log_mel_db.shape[0]), int(log_mel_db.shape[1])),
+        spectrogram_shape=(int(first_mel_db.shape[0]), int(first_mel_db.shape[1])),
     )
 
     return PreprocessedAudio(
         raw_waveform=mono_raw,
         raw_sample_rate=orig_sr,
-        processed_waveform=fixed_wave,
+        processed_waveform=first_wave,
         sample_rate=cfg.sample_rate,
-        log_mel_raw_db=log_mel_db,
-        log_mel_normalized=log_mel_norm,
-        model_input_tensor=model_input,
+        log_mel_raw_db=first_mel_db,
+        log_mel_normalized=first_mel_norm,
+        model_input_tensor=batched_input,
         metadata=metadata,
+        windows=windows,
     )

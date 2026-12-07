@@ -10,9 +10,9 @@ from src.config import EXPERIMENTS_DIR
 DEFAULT_BENCHMARK_PATH = EXPERIMENTS_DIR / "benchmark_results.json"
 
 MODEL_EXPERIMENT_PREFIXES: List[Tuple[str, str, str]] = [
-    ("simple_cnn", "Baseline — Simple CNN", "cnn"),
-    ("resnet18", "Model 1 — ResNet18", "resnet"),
-    ("cnn_bigru", "Model 2 — CNN-BiGRU", "bigru"),
+    ("simple_cnn", "Simple CNN", "cnn"),
+    ("resnet18", "ResNet18", "resnet"),
+    ("cnn_bigru", "CNN-BiGRU", "bigru"),
 ]
 
 

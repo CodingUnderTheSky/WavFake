@@ -16,4 +16,3 @@ Thumbs.db
 
 # Streamlit secrets & temporary files
 .streamlit/secrets.toml
-temp.mp3

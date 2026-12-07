@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover - handled gracefully in skeleton mode
 if TORCH_AVAILABLE:
 
     class SimpleCNN(nn.Module):
-        """Baseline — Simple CNN for 1-channel Log-Mel Spectrogram classification."""
+        """Simple CNN for 1-channel Log-Mel Spectrogram classification."""
 
         def __init__(self, num_classes: int = 2, dropout: float = 0.3) -> None:
             super().__init__()
@@ -102,7 +102,7 @@ if TORCH_AVAILABLE:
             return self.relu(out)
 
     class ResNet18Audio(nn.Module):
-        """Model 1 — ResNet18 adapted for 1-channel Log-Mel Spectrogram input."""
+        """ResNet18 adapted for 1-channel Log-Mel Spectrogram input."""
 
         def __init__(self, num_classes: int = 2) -> None:
             super().__init__()
@@ -137,7 +137,7 @@ if TORCH_AVAILABLE:
             return self.fc(x)
 
     class CNNBiGRU(nn.Module):
-        """Model 2 — CNN-BiGRU combining 2D CNN, linear projection, and Bidirectional GRU."""
+        """CNN-BiGRU combining 2D CNN, linear projection, and Bidirectional GRU."""
 
         def __init__(
             self,

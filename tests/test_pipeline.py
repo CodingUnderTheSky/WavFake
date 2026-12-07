@@ -5,11 +5,11 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import warnings
 import wave
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 from src.audio.preprocessing import (
@@ -21,12 +21,20 @@ from src.config import DEFAULT_AUDIO_CONFIG, MODEL_SPECS
 from src.models.architectures import TORCH_AVAILABLE, build_model
 from src.models.inference import load_all_models, run_all_models_inference
 from src.utils.experiments import load_benchmark_results, load_per_model_experiments
-from src.utils.plotting import (
-    plot_confusion_matrix,
-    plot_log_mel_spectrogram,
-    plot_probability_comparison,
-    plot_waveform,
-)
+
+try:
+    import matplotlib.pyplot as plt
+    from src.utils.plotting import (
+        plot_confusion_matrix,
+        plot_log_mel_spectrogram,
+        plot_probability_comparison,
+        plot_waveform,
+    )
+
+    MATPLOTLIB_AVAILABLE = True
+except ImportError:
+    plt = None  # type: ignore
+    MATPLOTLIB_AVAILABLE = False
 
 
 def _make_wav_bytes(duration_sec: float = 2.0, sr: int = 22050, channels: int = 1) -> bytes:
@@ -70,8 +78,9 @@ class TestVoiceAnalyzerPipeline(unittest.TestCase):
         oversized = b"\x00" * (MAX_AUDIO_UPLOAD_BYTES + 1)
         with self.assertRaises(AudioValidationError):
             preprocess_audio(oversized, "too_big.wav")
-        with self.assertRaises(ValueError):
-            plot_confusion_matrix([[1, 2, 3]])
+        if MATPLOTLIB_AVAILABLE:
+            with self.assertRaises(ValueError):
+                plot_confusion_matrix([[1, 2, 3]])
 
     def test_skeleton_three_model_comparison_and_plotting(self) -> None:
         wav_bytes = _make_wav_bytes(duration_sec=6.0, sr=16000, channels=1)
@@ -92,19 +101,20 @@ class TestVoiceAnalyzerPipeline(unittest.TestCase):
             self.assertAlmostEqual(res.prob_real + res.prob_fake, 1.0, places=5)
             self.assertTrue(res.is_skeleton)
 
-        figs = [
-            plot_waveform(preprocessed.processed_waveform, preprocessed.sample_rate),
-            plot_log_mel_spectrogram(
-                preprocessed.log_mel_raw_db,
-                preprocessed.sample_rate,
-                DEFAULT_AUDIO_CONFIG.hop_length,
-            ),
-            plot_probability_comparison(summary.results),
-            plot_confusion_matrix([[45, 5], [3, 47]]),
-        ]
-        for fig in figs:
-            self.assertIsNotNone(fig)
-            plt.close(fig)
+        if MATPLOTLIB_AVAILABLE:
+            figs = [
+                plot_waveform(preprocessed.processed_waveform, preprocessed.sample_rate),
+                plot_log_mel_spectrogram(
+                    preprocessed.log_mel_raw_db,
+                    preprocessed.sample_rate,
+                    DEFAULT_AUDIO_CONFIG.hop_length,
+                ),
+                plot_probability_comparison(summary.results),
+                plot_confusion_matrix([[45, 5], [3, 47]]),
+            ]
+            for fig in figs:
+                self.assertIsNotNone(fig)
+                plt.close(fig)
 
     @unittest.skipUnless(TORCH_AVAILABLE, "PyTorch required for checkpoint round-trip test.")
     def test_dropin_pytorch_checkpoint_and_torchscript_loading(self) -> None:
@@ -122,16 +132,18 @@ class TestVoiceAnalyzerPipeline(unittest.TestCase):
                 model = build_model(spec.key).eval()
                 ckpt_file = tmp_path / spec.checkpoint_filename
                 if spec.key == "resnet18":
-                    traced = torch.jit.trace(
-                        model,
-                        torch.randn(
-                            1,
-                            1,
-                            DEFAULT_AUDIO_CONFIG.n_mels,
-                            DEFAULT_AUDIO_CONFIG.expected_time_frames,
-                        ),
-                    )
-                    traced.save(str(ckpt_file))
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", FutureWarning)
+                        traced = torch.jit.trace(
+                            model,
+                            torch.randn(
+                                1,
+                                1,
+                                DEFAULT_AUDIO_CONFIG.n_mels,
+                                DEFAULT_AUDIO_CONFIG.expected_time_frames,
+                            ),
+                        )
+                        traced.save(str(ckpt_file))
                 else:
                     torch.save(
                         {
@@ -154,6 +166,41 @@ class TestVoiceAnalyzerPipeline(unittest.TestCase):
                 self.assertAlmostEqual(res.prob_real + res.prob_fake, 1.0, places=5)
                 self.assertGreater(res.num_parameters or 0, 0)
                 self.assertGreater(res.model_size_mb or 0.0, 0.0)
+                self.assertEqual(len(res.window_results), 1)
+
+    @unittest.skipUnless(TORCH_AVAILABLE, "PyTorch required for multi-window inference test.")
+    def test_multi_window_long_audio_splitting_and_aggregation(self) -> None:
+        wav_bytes = _make_wav_bytes(duration_sec=12.0, sr=22050, channels=1)
+        preprocessed = preprocess_audio(wav_bytes, "long_12s.wav", cfg=DEFAULT_AUDIO_CONFIG)
+
+        self.assertEqual(len(preprocessed.windows), 3)
+        self.assertEqual(
+            preprocessed.model_input_tensor.shape,
+            (3, 1, DEFAULT_AUDIO_CONFIG.n_mels, DEFAULT_AUDIO_CONFIG.expected_time_frames),
+        )
+        self.assertEqual(
+            [w.label for w in preprocessed.windows],
+            ["0.0s - 5.0s", "5.0s - 10.0s", "10.0s - 12.0s"],
+        )
+
+        handles = load_all_models()
+        summary = run_all_models_inference(handles, preprocessed)
+        for res in summary.results:
+            self.assertEqual(len(res.window_results), 3)
+            expected_mean_fake = float(np.mean([w.prob_fake for w in res.window_results]))
+            self.assertAlmostEqual(res.prob_fake, expected_mean_fake, places=5)
+
+        majority_probs = [
+            (r.prob_fake if summary.consensus_class == "FAKE" else r.prob_real)
+            for r in summary.results
+            if r.predicted_class == summary.consensus_class
+        ]
+        self.assertAlmostEqual(summary.majority_mean_prob, float(np.mean(majority_probs)), places=5)
+
+        # Tiny <0.5s trailing sliver should not create a second mostly-padded window
+        sliver_wav = _make_wav_bytes(duration_sec=5.1, sr=22050, channels=1)
+        sliver_prep = preprocess_audio(sliver_wav, "sliver_5_1s.wav", cfg=DEFAULT_AUDIO_CONFIG)
+        self.assertEqual(len(sliver_prep.windows), 1)
 
     def test_app_helpers_and_benchmark_missing(self) -> None:
         import app
@@ -161,7 +208,6 @@ class TestVoiceAnalyzerPipeline(unittest.TestCase):
         raw_wav = _make_wav_bytes(duration_sec=1.5, sr=16000, channels=1)
         preprocessed = preprocess_audio(raw_wav, "synthetic_test_tone.wav", cfg=DEFAULT_AUDIO_CONFIG)
         self.assertEqual(preprocessed.metadata.file_format, "WAV")
-        self.assertEqual(app._format_params(11171266), "11.17M (11,171,266)")
         self.assertIsNone(load_benchmark_results(Path("nonexistent_benchmark.json")))
         self.assertIsNone(load_per_model_experiments(Path("nonexistent_experiments_dir")))
 

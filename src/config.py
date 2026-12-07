@@ -63,8 +63,8 @@ class ModelSpec:
 MODEL_SPECS: List[ModelSpec] = [
     ModelSpec(
         key="simple_cnn",
-        display_name="Baseline — Simple CNN",
-        role="Baseline",
+        display_name="Simple CNN",
+        role="Simple CNN",
         short_description=(
             "Lightweight 2D Convolutional Neural Network learning local spectral-temporal "
             "patterns directly from Log-Mel Spectrograms."
@@ -81,8 +81,8 @@ MODEL_SPECS: List[ModelSpec] = [
     ),
     ModelSpec(
         key="resnet18",
-        display_name="Model 1 — ResNet18",
-        role="Deep Residual CNN",
+        display_name="ResNet18",
+        role="ResNet18",
         short_description=(
             "18-layer Residual Network adapted for 1-channel spectrogram input, using skip "
             "connections to preserve low-level spectral artifacts across deeper layers."
@@ -99,8 +99,8 @@ MODEL_SPECS: List[ModelSpec] = [
     ),
     ModelSpec(
         key="cnn_bigru",
-        display_name="Model 2 — CNN-BiGRU",
-        role="Hybrid CRNN",
+        display_name="CNN-BiGRU",
+        role="CNN-BiGRU",
         short_description=(
             "Convolutional front-end extracting local frequency features, followed by a "
             "Bidirectional GRU to model forward and backward temporal speech dependencies."

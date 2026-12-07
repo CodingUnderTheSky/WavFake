@@ -1,0 +1,125 @@
+{
+  "model": "CNN-BiGRU",
+  "selected_by": "lowest validation loss",
+  "params": 946850,
+  "train_time_s": 301.3,
+  "epochs": 11,
+  "test_ms_per_sample": 0.496,
+  "test_accuracy": 1.0,
+  "test_balanced_accuracy": 1.0,
+  "test_precision": 1.0,
+  "test_recall": 1.0,
+  "test_f1": 1.0,
+  "test_macro_f1": 1.0,
+  "test_roc_auc": 1.0,
+  "test_eer": 0.0,
+  "unseen_test_ms_per_sample": 0.485,
+  "unseen_test_accuracy": 1.0,
+  "unseen_test_balanced_accuracy": 1.0,
+  "unseen_test_precision": 1.0,
+  "unseen_test_recall": 1.0,
+  "unseen_test_f1": 1.0,
+  "unseen_test_macro_f1": 1.0,
+  "unseen_test_roc_auc": 1.0,
+  "unseen_test_eer": 0.0,
+  "robustness": [
+    {
+      "condition": "clean (asli)",
+      "accuracy": 1.0,
+      "recall_FAKE": 1.0,
+      "REAL_dianggap_FAKE": 0.0,
+      "roc_auc": 1.0,
+      "eer": 0.0
+    },
+    {
+      "condition": "low-pass 8 kHz (resample 16k)",
+      "accuracy": 0.9858,
+      "recall_FAKE": 0.9767,
+      "REAL_dianggap_FAKE": 0.005,
+      "roc_auc": 0.9994,
+      "eer": 0.0075
+    },
+    {
+      "condition": "low-pass 4 kHz (resample 8k)",
+      "accuracy": 0.565,
+      "recall_FAKE": 0.9483,
+      "REAL_dianggap_FAKE": 0.8183,
+      "roc_auc": 0.7139,
+      "eer": 0.3425
+    },
+    {
+      "condition": "noise SNR 30 dB",
+      "accuracy": 0.5,
+      "recall_FAKE": 1.0,
+      "REAL_dianggap_FAKE": 1.0,
+      "roc_auc": 0.5125,
+      "eer": 0.4875
+    },
+    {
+      "condition": "noise SNR 20 dB",
+      "accuracy": 0.5,
+      "recall_FAKE": 1.0,
+      "REAL_dianggap_FAKE": 1.0,
+      "roc_auc": 0.5067,
+      "eer": 0.4933
+    }
+  ],
+  "external_per_source": [
+    {
+      "source": "REAL \u2013 LibriTTS test-clean (speaker lain)",
+      "n": 500,
+      "accuracy (benar label)": 0.364,
+      "mean P(FAKE)": 0.6307
+    },
+    {
+      "source": "REAL \u2013 LJSpeech test (referensi in-distribution)",
+      "n": 500,
+      "accuracy (benar label)": 1.0,
+      "mean P(FAKE)": 0.0004
+    },
+    {
+      "source": "FAKE \u2013 common_voices_prompts_from_conformer_fastspeech2_pwg_ljspeech",
+      "n": 500,
+      "accuracy (benar label)": 1.0,
+      "mean P(FAKE)": 1.0
+    },
+    {
+      "source": "FAKE \u2013 jsut_multi_band_melgan",
+      "n": 500,
+      "accuracy (benar label)": 1.0,
+      "mean P(FAKE)": 1.0
+    },
+    {
+      "source": "FAKE \u2013 jsut_parallel_wavegan",
+      "n": 500,
+      "accuracy (benar label)": 1.0,
+      "mean P(FAKE)": 1.0
+    }
+  ],
+  "external_ood": [
+    {
+      "REAL vs": "FAKE \u2013 common_voices_prompts_from_conformer_fastspeech2_pwg_ljspeech",
+      "balanced_acc": 0.682,
+      "roc_auc": 0.8976,
+      "eer": 0.112
+    },
+    {
+      "REAL vs": "FAKE \u2013 jsut_multi_band_melgan",
+      "balanced_acc": 0.682,
+      "roc_auc": 0.9007,
+      "eer": 0.1
+    },
+    {
+      "REAL vs": "FAKE \u2013 jsut_parallel_wavegan",
+      "balanced_acc": 0.682,
+      "roc_auc": 0.8436,
+      "eer": 0.217
+    },
+    {
+      "REAL vs": "SEMUA FAKE eksternal",
+      "balanced_acc": 0.682,
+      "roc_auc": 0.8806,
+      "eer": 0.1643
+    }
+  ]
+}

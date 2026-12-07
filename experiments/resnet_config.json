@@ -1,0 +1,28 @@
+{
+  "sample_rate": 22050,
+  "duration": 5.0,
+  "n_fft": 1024,
+  "hop_length": 256,
+  "n_mels": 128,
+  "f_min": 0.0,
+  "f_max": 11025.0,
+  "top_db": 80.0,
+  "batch_size": 32,
+  "lr": 0.001,
+  "max_epochs": 20,
+  "patience": 5,
+  "held_out_generators": [
+    "ljspeech_waveglow"
+  ],
+  "n_samples": 110250,
+  "n_frames": 431,
+  "seed": 42,
+  "seen_generators": [
+    "ljspeech_full_band_melgan",
+    "ljspeech_hifiGAN",
+    "ljspeech_melgan",
+    "ljspeech_melgan_large",
+    "ljspeech_multi_band_melgan",
+    "ljspeech_parallel_wavegan"
+  ]
+}
